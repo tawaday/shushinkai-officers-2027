@@ -1,10 +1,13 @@
 'use strict';
 const c=window.CHECK_CONFIG,$=id=>document.getElementById(id);
-$('version').textContent='役員限定接続試験';
+$('version').textContent='役員限定接続試験（認証診断2）';
 let busy=false,initialized=false,management=null;
 // Remember only whether this is the return leg, before the SDK processes the URL.
 const loginReturnKey='officers_login_return';
-const returnedFromLogin=new URLSearchParams(location.search).get(loginReturnKey)==='1';
+const loginParams=new URLSearchParams(location.search);
+const returnedFromLogin=loginParams.get(loginReturnKey)==='1' ||
+ (loginParams.has('code') && loginParams.has('state'));
+const pendingKey='officers2027.loginPending';
 const messages={READ_RANGE:'読取範囲の指定を受理されませんでした（D12）。',READ_FIELDS:'応答項目の指定を受理されませんでした（D13）。',READ_TRANSPORT:'読取通信を開始または完了できませんでした（D06）。',READ_REQUEST:'読取要求を受理されませんでした（D07）。',READ_THROTTLED:'読取要求が制限されました（D08）。',READ_UPSTREAM:'読取先で一時的な障害が発生しました（D09）。',READ_HTTP_OTHER:'読取応答を確認できませんでした（D10）。',READ_RESPONSE:'読取結果を解析できませんでした（D11）。',LIMIT:'今回の操作上限（各30回）に達しました。担当者にお知らせください。',BUSY:'処理が重なりました。再試行せず担当者にお知らせください。',L01:'LINE機能を読み込めませんでした（L01）。',L02:'LINE機能を初期化できませんでした（L02）。',C01:'通信応答が正常ではありません（C01）。',C02:'応答を解析できません（C02）。',C03:'照合結果の形式を確認できません（C03）。',C04:'通信要求を完了できません（C04）。',C05:'応答のエラー分類を確認できません（C05）。',S01:'サーバーの開始処理で停止しました（S01）。',S02:'要求の解析処理で停止しました（S02）。',S03:'本人認証処理で停止しました（S03）。',S04:'台帳照合処理で停止しました（S04）。',S05:'設定読取処理で停止しました（S05）。',STOPPED:'現在は試験を受け付けていません。担当者にお知らせください。',REQUEST:'照合要求を確認できません。',L03:'LINEから戻りましたが、ログイン状態を確認できません（L03）。Macではメールの参加リンクをChromeで開いてください。',L04:'この端末でLINEのIDトークンを取得できませんでした（L04）。',AUTH:'試験サーバーでLINEの認証を確認できませんでした（L05）。',FORBIDDEN:'このLINEアカウントは今回の試験対象ではありません。',READ_API_DISABLED:'試験環境でGoogle Sheets APIが利用できません（D01）。',READ_SCOPE:'試験環境のGoogle認可範囲を確認してください（D02）。',READ_AUTH:'試験環境のGoogle認可を確認してください（D03）。',READ_DENIED:'Google側で台帳の読み取りを拒否されました（D04）。',READ_NOT_FOUND:'試験環境から対象台帳を参照できません（D05）。',READ_UNAVAILABLE:'会員情報を読み取れませんでした。管理者に結果をお知らせください。',CHECK_FAILED:'本人との一致・有効会員状態を確認できませんでした。',INTERNAL:'照合を完了できませんでした。',MEETING_UNAVAILABLE:'保存済みの試験会議室を確認できませんでした。'};
 async function checkSdk_(){
  if(typeof liff!=='undefined')return;
@@ -22,12 +25,19 @@ $('start').onclick=async()=>{
   if(!initialized){await checkSdk_();try{await liff.init({liffId:c.liffId});}catch(_){throw Error('L02');}initialized=true;}
   if(!liff.isLoggedIn()){
    if(returnedFromLogin)throw Error('L03');
+   let pending;
+   try{
+    pending=sessionStorage.getItem(pendingKey);
+    if(!pending)sessionStorage.setItem(pendingKey,'1');
+   }catch(_){throw Error('L03');}
+   if(pending)throw Error('L03');
    const returnUrl=new URL(location.pathname,location.origin);
    returnUrl.searchParams.set(loginReturnKey,'1');
    liff.login({redirectUri:returnUrl.href});
    $('status').textContent='LINE認証後に、開始ボタンをもう一度押してください。';
    return;
   }
+  try{sessionStorage.removeItem(pendingKey);}catch(_){}
   const d=await request('compare');
   if(d.matched!==true||!/^\d{3}$/.test(d.memberId)||d.active!==true||typeof d.admin!=='boolean')throw Error('C03');
   $('status').textContent='本人確認ができました。Zoomにお進みください。';$('result').textContent='有効会員／'+(d.admin?'管理者':'一般会員');NameGuide.show(d.displayName);management=d.admin&&d.management?.readOnly===true&&typeof d.management.configured==='boolean'?d.management:null;$('admin').hidden=!management;$('join').hidden=false;
